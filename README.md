@@ -1,0 +1,39 @@
+# Wuthering Weathering
+
+仕様は [spec.md](spec.md)。
+
+```sh
+npm install
+npm run dev        # ブラウザ版（ゲーム本体・観戦モード）
+npm test           # core / npc のテスト（Vitest）
+npm run sim -- --trials 100 --seed 1 --types random --config my.json --out sim-out
+npm run build      # dist/ に静的サイトを出力（Cloudflare Pages 等で配信可）
+```
+
+- `core/` データモデル・マップ生成・ティック処理・勝利判定・設定（DOM非依存・決定的）
+- `npc/` 性格の型・重み・雛形・候補の点数化・雑音つきの観察、`createGame` / `advance`
+- `sim/` 高速シミュレータ（JSON: `summary.json`, `trials.json` / CSV: `trials.csv`）
+- `web/` Vite + Preact。効果音は WebAudio で合成（音声ファイルなし）
+
+## パラメータの上書き
+
+- シミュレータ：`--config path.json`（`{"WIN_THRESHOLD": 2500}` のような部分JSON）
+- ブラウザ：`dist/config.json`（開発時は `web/public/config.json`）を置くと読み込む
+
+## 観戦での再生
+
+シミュレータの試行は `?mode=watch&seed=<seed>`（型を指定した場合は `&types=terraformer,saboteur,random,rusher`）で同じ展開を再生できる。
+
+## 仕様からの調整点
+
+- 仮の初期値のうち `WIN_THRESHOLD` 400→2000、`WIN_HOLD_TICKS` 150→300、`SPREAD_WEIGHT` 0.05→0.01、`POINTS_PER_BIRTH` 1→0.1 に変更（仮値では全試合が約160ティックで終わったため）。
+- 追加パラメータ
+  - `BIRTH_RATE`（0.3）：繁殖の候補1匹あたりの最大出生数。仕様の「空きを候補に比例して埋める」を、候補数を上限に埋める形で解釈。
+  - `EMIT_STOP_AT_THRESHOLD`（1）：環境変化は、そのレベルで決まるしきい値で止まる（耐性と同じ式。高温化 lv → `BASE_T_MAX + (WORLD_MAX−BASE_T_MAX)×lv/L`）。レベルは速度としきい値の両方に効く。耐性 ≧ 環境変化ならしきい値で釣り合い（サーモスタット）、耐性 < 環境変化なら耐性を越えて押し続けて自滅する（自滅開拓）。
+  - NPCの開拓・妨害の雛形は「環境変化 0.5L＋耐性 L」（しきい値 80/20 で釣り合う）。自滅開拓は「環境変化 L＋逆方向の耐性 0.5L」。
+  - `REGRESSION_RATE_REACHED`（0）：影響が届いているセルの回帰率。0 で仕様の字義どおり。
+  - 繁殖の端数はセルごとに累積する（死亡と同じ扱い）。切り捨てだと満員のセル1つから隣へ伝播できない。
+  - `CHANGE_FEE_PER_LEVEL` は 0（変更料なし）。新株を自由に作ってシェアを競う方針。
+  - 繁殖 `BIRTH_RATE` 0.075・伝播 `SPREAD_WEIGHT` 0.001・回帰は全セル一律 0.005。
+- NPCは型ごとの雛形に加え、全型が「隙間狙いの新株」を検討する。空きのあるセルのうち自分の進化種が住めない場所を見回し、ちょうど住める最小限の耐性（＋余裕1段階）を持つ進化種を設計して候補に加える。
+  - NPC用：`NPC_PREDICT_SHIFT`, `NPC_MIN_DROP`, `NPC_MAX_DROP`, `NPC_NICHE_MIN_FREE`, `NPC_NICHE_MAX_DESIGNS`, `NPC_HABITAT_RADIUS`, `NPC_HABITAT_WEIGHT`, `INCOME_POOR_POINTS`, `INCOME_K`。
