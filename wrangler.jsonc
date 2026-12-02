@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // 静的アセットのみの Worker（スクリプトなし）。vite build の出力 dist/ を配信する。
+  // ゲームは dist/games/weathering/ に出力し、URL のパスがそのままアセットのパスになるようにしている
+  "name": "wuthering-weathering",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    // /games/weathering → /games/weathering/ にリダイレクトして index.html を返す
+    "html_handling": "auto-trailing-slash",
+  },
+  "routes": [{ "pattern": "create.budou.farm/games/weathering*", "zone_name": "budou.farm" }],
+}

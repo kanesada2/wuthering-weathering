@@ -7,7 +7,8 @@ npm install
 npm run dev        # ブラウザ版（ゲーム本体・観戦モード）
 npm test           # core / npc のテスト（Vitest）
 npm run sim -- --trials 100 --seed 1 --types random --config my.json --out sim-out
-npm run build      # dist/ に静的サイトを出力（Cloudflare Pages 等で配信可）
+npm run build      # dist/games/weathering/ に静的サイトを出力
+npm run deploy     # ビルドして Cloudflare Workers へデプロイ（https://create.budou.farm/games/weathering/）
 ```
 
 - `core/` データモデル・マップ生成・ティック処理・勝利判定・設定（DOM非依存・決定的）
@@ -18,7 +19,7 @@ npm run build      # dist/ に静的サイトを出力（Cloudflare Pages 等で
 ## パラメータの上書き
 
 - シミュレータ：`--config path.json`（`{"WIN_THRESHOLD": 2500}` のような部分JSON）
-- ブラウザ：`dist/config.json`（開発時は `web/public/config.json`）を置くと読み込む
+- ブラウザ：`dist/games/weathering/config.json`（開発時は `web/public/config.json`）を置くと読み込む
 
 ## 観戦での再生
 
