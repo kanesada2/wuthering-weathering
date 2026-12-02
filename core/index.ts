@@ -6,3 +6,4 @@ export * from './mapgen';
 export * from './world';
 export * from './tick';
 export * from './actions';
+export * from './history';

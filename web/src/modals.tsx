@@ -15,12 +15,14 @@ import {
   unitCost,
   zeroAbilities,
   type Abilities,
+  type History,
   type Species,
   type World,
 } from '../../core';
 import { NPC_TYPE_LABEL, npcState } from '../../npc';
 import { PLAYER_COLORS, ownSpeciesColor } from './colors';
 import { ownSpeciesIndex } from './Grid';
+import { Review } from './Review';
 import { play } from './sound';
 
 export function playerName(world: World, id: number, _spectate?: boolean) {
@@ -482,8 +484,16 @@ export function DropperModal(props: { world: World; playerId: number; onBuy: (n:
 }
 
 // ---------------- 終了画面 ----------------
-export function EndModal(props: { world: World; spectate: boolean; onAgain: () => void; onTitle: () => void; onClose: () => void }) {
+export function EndModal(props: {
+  world: World;
+  history: History;
+  spectate: boolean;
+  onAgain: () => void;
+  onTitle: () => void;
+  onClose: () => void;
+}) {
   const { world, spectate } = props;
+  const [tab, setTab] = useState<'review' | 'species'>('review');
   const w = world.winner!;
   const human = world.players.find((p) => p.isHuman);
   const title = spectate ? `${playerName(world, w, true)} の勝利` : human && human.id === w ? '勝利！' : '敗北…';
@@ -496,8 +506,16 @@ export function EndModal(props: { world: World; spectate: boolean; onAgain: () =
           {world.players[w].npc ? `（${NPC_TYPE_LABEL[npcState(world.players[w]).type]}）` : ''}
         </b>
       </p>
-      <h3>全プレイヤーの種</h3>
-      {world.players.map((p) => (
+      <div class="tabs small-tabs">
+        <button class={tab === 'review' ? 'on' : ''} onClick={() => (play('tab'), setTab('review'))}>
+          振り返り
+        </button>
+        <button class={tab === 'species' ? 'on' : ''} onClick={() => (play('tab'), setTab('species'))}>
+          全プレイヤーの種
+        </button>
+      </div>
+      {tab === 'review' && <Review world={world} history={props.history} />}
+      {tab === 'species' && world.players.map((p) => (
         <div key={p.id} class="reveal">
           <h4 style={{ color: PLAYER_COLORS[p.id] }}>
             {playerName(world, p.id, spectate)} {p.npc ? <span class="muted">{NPC_TYPE_LABEL[npcState(p).type]}</span> : null}

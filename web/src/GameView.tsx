@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
+  createHistory,
   createSpecies,
   currentSpecies,
   evolutionCounts,
   fillDropper,
   queueDrop,
+  recordHistory,
   selectSpecies,
   type Abilities,
   type Config,
@@ -40,6 +42,8 @@ export function GameView(props: {
   const { mode, seed, cfg } = props;
   const watch = mode === 'watch';
   const world = useMemo<World>(() => createGame({ seed, cfg, human: !watch, types: props.types }), [seed, cfg, watch]);
+  // 終了画面の振り返り用の記録
+  const history = useMemo(() => createHistory(world), [world]);
   const human = watch ? null : 0;
   const [, setVer] = useState(0);
   const rerender = () => setVer((v) => v + 1);
@@ -98,6 +102,7 @@ export function GameView(props: {
 
   const step = () => {
     advance(world);
+    recordHistory(world, history);
     handleEvents();
   };
 
@@ -349,6 +354,7 @@ export function GameView(props: {
       {modal?.kind === 'end' && (
         <EndModal
           world={world}
+          history={history}
           spectate={watch}
           onAgain={() => (play('click'), props.onAgain())}
           onTitle={() => (play('click'), props.onTitle())}
