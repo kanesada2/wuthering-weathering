@@ -975,3 +975,97 @@ table.kv td {
   border-radius: 50%;
   box-shadow: 0 0 0 1px var(--bg);
 }
+.chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.chips button {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  border-radius: 999px;
+}
+.chips button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0b1120;
+}
+.r-cell {
+  cursor: pointer;
+}
+.r-cell.hi::after,
+.r-cell.sel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.r-cell.hi::after {
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+.r-cell.sel::after {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+.cell-info {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel2);
+}
+.cell-info-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.cell-info-head .x {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.drops-title {
+  margin: 12px 0 6px;
+}
+.drop-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.drop-list button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  padding: 6px 8px;
+  font-size: 0.8rem;
+}
+.drop-list button.on {
+  border-color: var(--text);
+}
+.drop-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.drop-head .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.drop-count {
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

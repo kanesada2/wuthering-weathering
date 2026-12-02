@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { snapshotAt, type History, type World } from '../../core';
+import { snapshotAt, type History, type Snapshot, type World } from '../../core';
 import { PLAYER_COLORS, PLAYER_COLORS_SOFT, humColor, tempColor } from './colors';
-import { playerName } from './modals';
+import { abilityText, playerName } from './modals';
 import { play } from './sound';
 
 type MapView = 'comp' | 'temp' | 'hum';
+/** ドロップを数える期間：直前N日、または開始から */
+type DropWindow = number | 'all';
 
 /** ticks（昇順）のうち tick 以前で最も新しい位置 */
 function indexAt(ticks: number[], tick: number) {
@@ -25,6 +27,9 @@ export function Review({ world, history }: { world: World; history: History }) {
   const [cursor, setCursor] = useState(end);
   const [view, setView] = useState<MapView>('comp');
   const [playing, setPlaying] = useState(false);
+  const [win, setWin] = useState<DropWindow>(history.snapshotEvery);
+  const [selCell, setSelCell] = useState<number | null>(null);
+  const [selSpecies, setSelSpecies] = useState<string | null>(null);
   const cursorRef = useRef(cursor);
   cursorRef.current = cursor;
 
@@ -40,7 +45,10 @@ export function Review({ world, history }: { world: World; history: History }) {
 
   const seek = (t: number) => {
     setPlaying(false);
-    setCursor(Math.max(0, Math.min(end, Math.round(t))));
+    // マップの記録点にそろえ、グラフ・マップ・ドロップ一覧の日付を一致させる
+    const e = history.snapshotEvery;
+    const c = Math.max(0, Math.min(end, Math.round(t)));
+    setCursor(c >= end ? end : Math.floor(c / e) * e);
   };
   const togglePlay = () => {
     play('click');
@@ -69,6 +77,36 @@ export function Review({ world, history }: { world: World; history: History }) {
   const i = indexAt(history.ticks, cursor);
   const evoMax = Math.max(cfg.WIN_THRESHOLD * 1.15, ...history.evo.map((r) => Math.max(...r)) ) * 1.04;
   const cellsN = cfg.GRID_SIZE * cfg.GRID_SIZE;
+
+  // マップ再生：その日のマップと、期間内のドロップ
+  const snap = snapshotAt(history, cursor);
+  const from = win === 'all' ? -1 : snap.tick - win;
+  const size = cfg.GRID_SIZE;
+  const inWindow = history.drops.filter((d) => d.tick > from && d.tick <= snap.tick);
+  const droppedCells = new Map<number, Set<number>>();
+  for (const d of inWindow) {
+    const k = d.y * size + d.x;
+    if (!droppedCells.has(k)) droppedCells.set(k, new Set());
+    droppedCells.get(k)!.add(d.playerId);
+  }
+  // 株ごとにまとめる（セルを選んでいればそのセルだけ）
+  const rowsById = new Map<
+    string,
+    { speciesId: string; playerId: number; count: number; times: number; cells: Set<number>; first: number; last: number }
+  >();
+  for (const d of inWindow) {
+    const k = d.y * size + d.x;
+    if (selCell !== null && k !== selCell) continue;
+    let r = rowsById.get(d.speciesId);
+    if (!r) rowsById.set(d.speciesId, (r = { speciesId: d.speciesId, playerId: d.playerId, count: 0, times: 0, cells: new Set(), first: d.tick, last: d.tick }));
+    r.count += d.count;
+    r.times++;
+    r.cells.add(k);
+    r.last = d.tick;
+  }
+  const dropRows = [...rowsById.values()].sort((a, b) => a.playerId - b.playerId || b.count - a.count);
+  const hiCells = new Set<number>();
+  if (selSpecies !== null) for (const d of inWindow) if (d.speciesId === selSpecies) hiCells.add(d.y * size + d.x);
 
   return (
     <div class="review">
@@ -152,11 +190,70 @@ export function Review({ world, history }: { world: World; history: History }) {
           </button>
         ))}
       </div>
-      <ReplayMap world={world} history={history} tick={cursor} view={view} />
+      <div class="chips">
+        <span class="small muted">ドロップ</span>
+        {([history.snapshotEvery, 100, 'all'] as DropWindow[]).map((w) => (
+          <button key={String(w)} class={win === w ? 'on' : ''} onClick={() => (play('click'), setWin(w))}>
+            {w === 'all' ? '開始から' : `直前${w}日`}
+          </button>
+        ))}
+      </div>
+      <ReplayMap
+        world={world}
+        snap={snap}
+        view={view}
+        dropped={droppedCells}
+        selCell={selCell}
+        hiCells={hiCells}
+        onSelect={(k) => (play('click'), setSelCell(selCell === k ? null : k))}
+      />
       <p class="small muted chart-note">
         {view === 'comp' ? '濃い色＝進化種、薄い色＝それ以外。' : '白枠＝基本の範囲内。'}
-        右上の点＝直前の{history.snapshotEvery}日にその色のプレイヤーがドロップしたセル。
+        右上の点＝期間内にその色のプレイヤーがドロップしたセル。セルをタップすると詳細。
       </p>
+      {selCell !== null && (
+        <CellInfo world={world} snap={snap} k={selCell} names={names} onClose={() => (play('click'), setSelCell(null))} />
+      )}
+      <h4 class="drops-title">
+        {selCell !== null ? `このセルへのドロップ` : 'ドロップした株'}
+        <span class="muted small">
+          {' '}
+          Day {Math.max(0, from + 1)}〜{snap.tick}
+        </span>
+      </h4>
+      {dropRows.length === 0 ? (
+        <p class="small muted">この期間のドロップはありません。</p>
+      ) : (
+        <ul class="drop-list">
+          {dropRows.map((r) => {
+            const sp = world.species.get(r.speciesId)!;
+            return (
+              <li key={r.speciesId}>
+                <button
+                  class={selSpecies === r.speciesId ? 'on' : ''}
+                  onClick={() => (play('click'), setSelSpecies(selSpecies === r.speciesId ? null : r.speciesId))}
+                >
+                  <span class="drop-head">
+                    <i class="dot" style={{ background: PLAYER_COLORS[r.playerId] }} />
+                    {names[r.playerId]}
+                    <b>{sp.name}</b>
+                    <span class="drop-count">
+                      {r.count}匹{selCell === null ? `・${r.cells.size}セル` : ''}・{r.times}回
+                    </span>
+                  </span>
+                  <span class="small muted">
+                    {abilityText(sp)} ・ Day {r.first}
+                    {r.last !== r.first ? `〜${r.last}` : ''}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {selSpecies !== null && dropRows.some((r) => r.speciesId === selSpecies) && (
+        <p class="small muted chart-note">選んだ株を落としたセルを、マップ上で枠囲みしています。</p>
+      )}
     </div>
   );
 }
@@ -304,20 +401,19 @@ function Readout(props: { names: string[]; values: number[]; highlight?: (v: num
 }
 
 // ---------------- マップ再生 ----------------
-function ReplayMap(props: { world: World; history: History; tick: number; view: MapView }) {
-  const { world, history, view } = props;
+function ReplayMap(props: {
+  world: World;
+  snap: Snapshot;
+  view: MapView;
+  dropped: Map<number, Set<number>>;
+  selCell: number | null;
+  hiCells: Set<number>;
+  onSelect: (k: number) => void;
+}) {
+  const { world, snap, view } = props;
   const cfg = world.cfg;
   const size = cfg.GRID_SIZE;
   const cap = cfg.CELL_CAPACITY;
-  const snap = snapshotAt(history, props.tick);
-  const from = snap.tick - history.snapshotEvery;
-  const dropped = new Map<number, Set<number>>();
-  for (const d of history.drops) {
-    if (d.tick <= from || d.tick > snap.tick) continue;
-    const k = d.y * size + d.x;
-    if (!dropped.has(k)) dropped.set(k, new Set());
-    dropped.get(k)!.add(d.playerId);
-  }
   return (
     <div class="replay-grid" style={{ gridTemplateColumns: `repeat(${size}, 1fr)` }}>
       {Array.from(snap.temp, (_, k) => {
@@ -354,9 +450,10 @@ function ReplayMap(props: { world: World; history: History; tick: number; view: 
             </div>
           );
         }
-        const ds = dropped.get(k);
+        const ds = props.dropped.get(k);
+        const cls = `r-cell ${props.selCell === k ? 'sel' : ''} ${props.hiCells.has(k) ? 'hi' : ''}`;
         return (
-          <div key={k} class="r-cell">
+          <div key={k} class={cls} onClick={() => props.onSelect(k)}>
             {body}
             {ds && (
               <span class="r-drops">
@@ -368,6 +465,44 @@ function ReplayMap(props: { world: World; history: History; tick: number; view: 
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** 選んだセルのその日の状態 */
+function CellInfo(props: { world: World; snap: Snapshot; k: number; names: string[]; onClose: () => void }) {
+  const { world, snap, k } = props;
+  const size = world.cfg.GRID_SIZE;
+  const nP = world.players.length;
+  const rows = world.players
+    .map((p) => ({ p: p.id, n: snap.pop[k * nP + p.id], e: snap.evo[k * nP + p.id] }))
+    .filter((r) => r.n > 0);
+  const total = rows.reduce((a, r) => a + r.n, 0);
+  return (
+    <div class="cell-info">
+      <div class="cell-info-head">
+        <b>
+          セル ({(k % size) + 1}, {Math.floor(k / size) + 1})
+        </b>
+        <span class="small">
+          気温 {Math.round(snap.temp[k])}・湿度 {Math.round(snap.humidity[k])}・{total}/{world.cfg.CELL_CAPACITY}匹
+        </span>
+        <button class="x" aria-label="選択を解除" onClick={props.onClose}>
+          ×
+        </button>
+      </div>
+      {rows.length === 0 ? (
+        <span class="small muted">誰も住んでいない</span>
+      ) : (
+        <div class="readout">
+          {rows.map((r) => (
+            <span key={r.p}>
+              <i class="dot" style={{ background: PLAYER_COLORS[r.p] }} />
+              {props.names[r.p]} <b>{r.n}</b>（進化 {r.e}）
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

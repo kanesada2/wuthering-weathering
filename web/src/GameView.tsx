@@ -243,12 +243,11 @@ export function GameView(props: {
               <div class="bar-track">
                 <div class="bar-fill" style={{ width: `${(p.holdTicks / cfg.WIN_HOLD_TICKS) * 100}%`, background: PLAYER_COLORS[p.id] }} />
               </div>
-              {(p.id === human || watch) && (
-                <div class={`bar-sub ${evo[p.id] >= cfg.WIN_THRESHOLD ? 'ok' : ''}`}>
-                  進化 {evo[p.id]}/{cfg.WIN_THRESHOLD}
-                  {watch && <div>{Math.floor(p.points)} pt</div>}
-                </div>
-              )}
+              {/* 進化種の総数は相手の分も公開する（所持ポイントは観戦のときだけ） */}
+              <div class={`bar-sub ${evo[p.id] >= cfg.WIN_THRESHOLD ? 'ok' : ''}`}>
+                進化 {evo[p.id]}/{cfg.WIN_THRESHOLD}
+                {watch && <div>{Math.floor(p.points)} pt</div>}
+              </div>
             </div>
           ))}
         </div>
