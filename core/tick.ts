@@ -143,19 +143,29 @@ function stepBirth(world: World) {
   }
 }
 
-/** 手順4・5：環境の変化と基準値への回帰 */
+/**
+ * 手順4・5：環境の変化と基準値への回帰
+ *
+ * 環境を変える種はそれぞれ、自分のしきい値（目標値）へセルを引っ張る。強さ＝個体数×段階×EMIT_PER_UNIT×距離の重み。
+ * 基準値も強さ REGRESSION_RATE(_REACHED) の引き手として加わる。毎ティック、目標値の強さ付き平均へ
+ * 「強さの合計」の割合だけ近づく。綱引きの結果、値は強さで重み付けした目標値の平均に落ち着く。
+ */
 function stepEnvironment(world: World) {
   const cfg = world.cfg;
   const size = cfg.GRID_SIZE;
   const R = cfg.EMIT_RADIUS;
   const W = cfg.WORLD_MAX;
   const stop = cfg.EMIT_STOP_AT_THRESHOLD > 0;
-  // 軸ごと・向きごとの影響の合計と、その影響の止まる位置（環境変化のレベルで決まるしきい値）
-  type Acc = { up: number; down: number; upEdge: number; downEdge: number };
-  const mk = (): Acc => ({ up: 0, down: 0, upEdge: -Infinity, downEdge: Infinity });
+  // 軸ごとの引き手の強さの合計と、強さ×目標値の合計
+  type Acc = { w: number; wt: number };
+  const mk = (): Acc => ({ w: 0, wt: 0 });
   const accT: Acc[][] = world.cells.map((r) => r.map(mk));
   const accH: Acc[][] = world.cells.map((r) => r.map(mk));
   const reached = world.cells.map((r) => r.map(() => false));
+  const pull = (acc: Acc, w: number, target: number) => {
+    acc.w += w;
+    acc.wt += w * target;
+  };
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const c = world.cells[y][x];
@@ -170,38 +180,29 @@ function stepEnvironment(world: World) {
             const ny = y + dy;
             if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
             const w = k * (1 - Math.max(Math.abs(dx), Math.abs(dy)) / (R + 1));
-            const t = accT[ny][nx];
-            const h = accH[ny][nx];
-            if (a.heat) (t.up += a.heat * w), (t.upEdge = Math.max(t.upEdge, r.tMax));
-            if (a.cool) (t.down += a.cool * w), (t.downEdge = Math.min(t.downEdge, r.tMin));
-            if (a.wet) (h.up += a.wet * w), (h.upEdge = Math.max(h.upEdge, r.hMax));
-            if (a.dry) (h.down += a.dry * w), (h.downEdge = Math.min(h.downEdge, r.hMin));
-            // 逆向きで打ち消し合っても、端で止まっていても「影響は届いた」とみなす（回帰しない）
+            if (a.heat) pull(accT[ny][nx], a.heat * w, r.tMax);
+            if (a.cool) pull(accT[ny][nx], a.cool * w, r.tMin);
+            if (a.wet) pull(accH[ny][nx], a.wet * w, r.hMax);
+            if (a.dry) pull(accH[ny][nx], a.dry * w, r.hMin);
             reached[ny][nx] = true;
           }
         }
       }
     }
   }
-  /** 逆向きの影響は打ち消し合い、勝った向きのしきい値を越えては動かさない */
-  const apply = (v: number, acc: Acc) => {
-    const net = acc.up - acc.down;
-    if (net > 0) return Math.min(v + net, Math.max(v, acc.upEdge));
-    if (net < 0) return Math.max(v + net, Math.min(v, acc.downEdge));
-    return v;
+  /** 基準値も引き手に加え、強さ付き平均へ「強さの合計」の割合（最大1）だけ近づける */
+  const settle = (v: number, acc: Acc, base: number, reg: number) => {
+    const w = acc.w + reg;
+    if (w <= 0) return v;
+    const target = (acc.wt + reg * base) / w;
+    return Math.min(W, Math.max(0, v + (target - v) * Math.min(1, w)));
   };
-  const clamp = (v: number) => Math.min(W, Math.max(0, v));
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const c = world.cells[y][x];
-      if (reached[y][x]) {
-        const k = cfg.REGRESSION_RATE_REACHED;
-        c.temp = clamp(apply(c.temp, accT[y][x]) + (c.baseTemp - c.temp) * k);
-        c.humidity = clamp(apply(c.humidity, accH[y][x]) + (c.baseHumidity - c.humidity) * k);
-      } else {
-        c.temp += (c.baseTemp - c.temp) * cfg.REGRESSION_RATE;
-        c.humidity += (c.baseHumidity - c.humidity) * cfg.REGRESSION_RATE;
-      }
+      const reg = reached[y][x] ? cfg.REGRESSION_RATE_REACHED : cfg.REGRESSION_RATE;
+      c.temp = settle(c.temp, accT[y][x], c.baseTemp, reg);
+      c.humidity = settle(c.humidity, accH[y][x], c.baseHumidity, reg);
     }
   }
   world.reached = reached;

@@ -140,19 +140,31 @@ describe('tick', () => {
     expect(w.cells[5][4].pop.get(a.value.id)).toBe(4); // 95*0.05
   });
 
-  it('環境変化：距離で弱まり、届いたセルは回帰しない', () => {
+  it('環境変化：目標値へ強さの割合だけ近づき、距離で弱まる', () => {
     const w = flatWorld(50, 50, { BIRTH_RATE: 0, DEATH_RATE: 0 });
     const a = createSpecies(w, 0, 'h', { ...zeroAbilities(), heat: 10, tolHot: 5 }, false);
     if (!a.ok) throw new Error();
     w.cells[5][5].pop.set(a.value.id, 100);
     tick(w);
-    // 100*10*0.002 = 2
-    expect(w.cells[5][5].temp).toBeCloseTo(52);
-    expect(w.cells[5][6].temp).toBeCloseTo(50 + 2 * (2 / 3));
-    expect(w.cells[5][7].temp).toBeCloseTo(50 + 2 * (1 / 3));
+    // 強さ 100*10*0.0001 = 0.1、目標値 100（lv10 のしきい値）
+    expect(w.cells[5][5].temp).toBeCloseTo(50 + 50 * 0.1);
+    expect(w.cells[5][6].temp).toBeCloseTo(50 + 50 * 0.1 * (2 / 3));
+    expect(w.cells[5][7].temp).toBeCloseTo(50 + 50 * 0.1 * (1 / 3));
     expect(w.cells[5][8].temp).toBeCloseTo(50);
     expect(w.reached[5][7]).toBe(true);
     expect(w.reached[5][8]).toBe(false);
+  });
+
+  it('環境変化：逆向きの引き手は強さ付き平均で釣り合う', () => {
+    const w = flatWorld(50, 50, { BIRTH_RATE: 0, DEATH_RATE: 0 });
+    const h = createSpecies(w, 0, 'h', { ...zeroAbilities(), heat: 10, tolHot: 5 }, false);
+    const c = createSpecies(w, 1, 'c', { ...zeroAbilities(), cool: 5, tolCold: 5 }, false);
+    if (!h.ok || !c.ok) throw new Error();
+    // 高温化 lv10×50匹（目標100）と 低温化 lv5×100匹（目標20）→ 強さは同じ、平均 60
+    w.cells[5][5].pop.set(h.value.id, 50);
+    w.cells[5][5].pop.set(c.value.id, 100);
+    for (let i = 0; i < 500; i++) tick(w);
+    expect(w.cells[5][5].temp).toBeCloseTo(60, 3);
   });
 
   it('回帰：影響がないセルは基準値へ2%ずつ', () => {
