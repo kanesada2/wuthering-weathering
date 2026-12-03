@@ -38,5 +38,5 @@ npm run deploy     # ビルドして Cloudflare Workers へデプロイ（https:
   - `CHANGE_FEE_PER_LEVEL` は 0（変更料なし）。新株を自由に作ってシェアを競う方針。
   - 繁殖 `BIRTH_RATE` 0.075・伝播 `SPREAD_WEIGHT` 0.001・回帰は全セル一律 0.005。
 - NPCは型ごとの雛形に加え、全型が「隙間狙いの新株」を検討する。空きのあるセルのうち自分の進化種が住めない場所を見回し、ちょうど住める最小限の耐性（＋余裕1段階）を持つ進化種を設計して候補に加える。
-  - NPC用：`NPC_PREDICT_SHIFT`, `NPC_MIN_DROP`, `NPC_MAX_DROP`, `NPC_NICHE_MIN_FREE`, `NPC_NICHE_MAX_DESIGNS`, `NPC_HABITAT_RADIUS`, `NPC_HABITAT_WEIGHT`, `INCOME_POOR_POINTS`, `INCOME_K`。
+  - NPC用：`NPC_MIN_DROP`, `NPC_MAX_DROP`, `NPC_NICHE_MIN_FREE`, `NPC_NICHE_MAX_DESIGNS`, `NPC_HABITAT_RADIUS`, `NPC_HABITAT_WEIGHT`, `INCOME_POOR_POINTS`, `INCOME_K`。
 - 終了画面に「振り返り」タブを追加（`core/history.ts` で記録）。進化種の総数の推移（目標線・維持リセットの印・勝者の維持期間）、自分の進化種が住めるセル数の推移、転機の一覧、日付スライダーによるマップ再生（構成比・気温・湿度、直前のドロップ位置）。推移は5日ごと、マップは10日ごとに記録する。

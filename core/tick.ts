@@ -1,5 +1,6 @@
 import { emitThresholds, fits } from './species';
-import type { Cell, DropOrder, SpeciesId, World } from './types';
+import type { Config } from './config';
+import type { Abilities, Cell, DropOrder, Species, SpeciesId, World } from './types';
 import { cellTotal, emptyEvents, evolutionCounts, forEachCell } from './world';
 
 /** そのティックの手順1で死ぬ数（種ごと）。ドロップ上限の予測にも使う */
@@ -143,66 +144,89 @@ function stepBirth(world: World) {
   }
 }
 
+/** 環境変化の引き手の集計：強さの合計 w と、強さ×目標値の合計 wt */
+export type Pull = { w: number; wt: number };
+
+/** 種の能力から、軸と向きごとの目標値（しきい値）を返す */
+export function emitTargets(a: Abilities, cfg: Config) {
+  const W = cfg.WORLD_MAX;
+  return cfg.EMIT_STOP_AT_THRESHOLD > 0 ? emitThresholds(a, cfg) : { tMin: 0, tMax: W, hMin: 0, hMax: W };
+}
+
+/** 発生源から距離 d のセルへの、1匹・1段階あたりの強さ */
+export function emitWeight(cfg: Config, d: number): number {
+  return cfg.EMIT_PER_UNIT * (1 - d / (cfg.EMIT_RADIUS + 1));
+}
+
 /**
- * 手順4・5：環境の変化と基準値への回帰
- *
- * 環境を変える種はそれぞれ、自分のしきい値（目標値）へセルを引っ張る。強さ＝個体数×段階×EMIT_PER_UNIT×距離の重み。
- * 基準値も強さ REGRESSION_RATE(_REACHED) の引き手として加わる。毎ティック、目標値の強さ付き平均へ
- * 「強さの合計」の割合だけ近づく。綱引きの結果、値は強さで重み付けした目標値の平均に落ち着く。
+ * 全セルの引き手を集計する。abilitiesOf を差し替えると、観測した（雑音つきの）能力で見積もれる
  */
-function stepEnvironment(world: World) {
+export function accumulatePulls(world: World, abilitiesOf: (s: Species) => Abilities = (s) => s.abilities) {
   const cfg = world.cfg;
   const size = cfg.GRID_SIZE;
   const R = cfg.EMIT_RADIUS;
-  const W = cfg.WORLD_MAX;
-  const stop = cfg.EMIT_STOP_AT_THRESHOLD > 0;
-  // 軸ごとの引き手の強さの合計と、強さ×目標値の合計
-  type Acc = { w: number; wt: number };
-  const mk = (): Acc => ({ w: 0, wt: 0 });
-  const accT: Acc[][] = world.cells.map((r) => r.map(mk));
-  const accH: Acc[][] = world.cells.map((r) => r.map(mk));
+  const mk = (): Pull => ({ w: 0, wt: 0 });
+  const T: Pull[][] = world.cells.map((r) => r.map(mk));
+  const H: Pull[][] = world.cells.map((r) => r.map(mk));
   const reached = world.cells.map((r) => r.map(() => false));
-  const pull = (acc: Acc, w: number, target: number) => {
+  const pull = (acc: Pull, w: number, target: number) => {
     acc.w += w;
     acc.wt += w * target;
   };
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const c = world.cells[y][x];
-      for (const [sid, n] of c.pop) {
-        const a = world.species.get(sid)!.abilities;
+      for (const [sid, n] of world.cells[y][x].pop) {
+        const a = abilitiesOf(world.species.get(sid)!);
         if (a.heat + a.cool + a.wet + a.dry === 0) continue;
-        const r = stop ? emitThresholds(a, cfg) : { tMin: 0, tMax: W, hMin: 0, hMax: W };
-        const k = n * cfg.EMIT_PER_UNIT;
+        const r = emitTargets(a, cfg);
         for (let dy = -R; dy <= R; dy++) {
           for (let dx = -R; dx <= R; dx++) {
             const nx = x + dx;
             const ny = y + dy;
             if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
-            const w = k * (1 - Math.max(Math.abs(dx), Math.abs(dy)) / (R + 1));
-            if (a.heat) pull(accT[ny][nx], a.heat * w, r.tMax);
-            if (a.cool) pull(accT[ny][nx], a.cool * w, r.tMin);
-            if (a.wet) pull(accH[ny][nx], a.wet * w, r.hMax);
-            if (a.dry) pull(accH[ny][nx], a.dry * w, r.hMin);
+            const w = n * emitWeight(cfg, Math.max(Math.abs(dx), Math.abs(dy)));
+            if (a.heat) pull(T[ny][nx], a.heat * w, r.tMax);
+            if (a.cool) pull(T[ny][nx], a.cool * w, r.tMin);
+            if (a.wet) pull(H[ny][nx], a.wet * w, r.hMax);
+            if (a.dry) pull(H[ny][nx], a.dry * w, r.hMin);
             reached[ny][nx] = true;
           }
         }
       }
     }
   }
-  /** 基準値も引き手に加え、強さ付き平均へ「強さの合計」の割合（最大1）だけ近づける */
-  const settle = (v: number, acc: Acc, base: number, reg: number) => {
+  return { T, H, reached };
+}
+
+/** 基準値も強さ reg の引き手として加えたときの、目標値の強さ付き平均（引き手が変わらなければここに落ち着く） */
+export function pullTarget(acc: Pull, base: number, reg: number): number {
+  const w = acc.w + reg;
+  return w > 0 ? (acc.wt + reg * base) / w : base;
+}
+
+/**
+ * 手順4・5：環境の変化と基準値への回帰
+ *
+ * 環境を変える種はそれぞれ、自分のしきい値（目標値）へセルを引っ張る。強さ＝個体数×段階×EMIT_PER_UNIT×距離の重み。
+ * 基準値も強さ REGRESSION_RATE(_REACHED) の引き手として加わる。毎ティック、目標値の強さ付き平均へ
+ * 「強さの合計」の割合（最大1）だけ近づく。綱引きの結果、値は強さで重み付けした目標値の平均に落ち着く。
+ */
+function stepEnvironment(world: World) {
+  const cfg = world.cfg;
+  const size = cfg.GRID_SIZE;
+  const W = cfg.WORLD_MAX;
+  const { T, H, reached } = accumulatePulls(world);
+  const settle = (v: number, acc: Pull, base: number, reg: number) => {
     const w = acc.w + reg;
     if (w <= 0) return v;
-    const target = (acc.wt + reg * base) / w;
-    return Math.min(W, Math.max(0, v + (target - v) * Math.min(1, w)));
+    return Math.min(W, Math.max(0, v + (pullTarget(acc, base, reg) - v) * Math.min(1, w)));
   };
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const c = world.cells[y][x];
       const reg = reached[y][x] ? cfg.REGRESSION_RATE_REACHED : cfg.REGRESSION_RATE;
-      c.temp = settle(c.temp, accT[y][x], c.baseTemp, reg);
-      c.humidity = settle(c.humidity, accH[y][x], c.baseHumidity, reg);
+      c.temp = settle(c.temp, T[y][x], c.baseTemp, reg);
+      c.humidity = settle(c.humidity, H[y][x], c.baseHumidity, reg);
     }
   }
   world.reached = reached;

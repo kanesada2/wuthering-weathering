@@ -47,8 +47,6 @@ export const DEFAULT_CONFIG = {
   /** 所持ポイントがこれ未満だと収入の倍率が上がる */
   INCOME_POOR_POINTS: 300,
   INCOME_K: 1,
-  /** NPCが候補評価で想定する、開拓種1体分（段階L）の環境の移動量 */
-  NPC_PREDICT_SHIFT: 30,
   /** NPCが1回のドロップで落とす最小・最大数 */
   NPC_MIN_DROP: 5,
   NPC_MAX_DROP: 40,

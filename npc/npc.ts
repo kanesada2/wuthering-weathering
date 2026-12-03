@@ -2,7 +2,10 @@ import {
   ABILITY_KEYS,
   budgetMax,
   changeFee,
-  emitThresholds,
+  accumulatePulls,
+  emitTargets,
+  emitWeight,
+  pullTarget,
   evolutionCost,
   zeroAbilities,
   type Abilities,
@@ -191,6 +194,13 @@ export function npcAct(world: World, player: Player) {
       }
     }
   }
+  // 今届いている環境変化の引き手（相手の種は雑音つきの観測で見積もる）
+  const pulls = accumulatePulls(world, (s) => {
+    if (s.ownerId === player.id) return s.abilities;
+    let o = observed.get(s.id);
+    if (!o) observed.set(s.id, (o = observeSpecies(world, st.noiseSeed, s)));
+    return o.abilities;
+  });
   const myProgress = player.holdTicks / cfg.WIN_HOLD_TICKS;
   const mult: Record<Factor, number> = {
     income: 1 + cfg.INCOME_K * Math.max(0, 1 - player.points / cfg.INCOME_POOR_POINTS),
@@ -226,10 +236,9 @@ export function npcAct(world: World, player: Player) {
     if (afford < cfg.NPC_MIN_DROP) continue;
     const info = dir ? DIR_INFO[dir] : null;
     const emitLv = info && kind !== 'niche' && isEmitter(kind) ? design.abilities[info.emit] : 0;
-    // 環境変化はそのレベルで決まるしきい値で止まる
-    const thr = emitThresholds(design.abilities, cfg);
+    // 環境変化はそのレベルで決まるしきい値（目標値）へ引っ張る
+    const thr = emitTargets(design.abilities, cfg);
     const edge = !info ? 0 : info.axis === 'temp' ? (info.sign > 0 ? thr.tMax : thr.tMin) : info.sign > 0 ? thr.hMax : thr.hMin;
-    const S = (cfg.NPC_PREDICT_SHIFT * emitLv) / L;
     const feePenalty = fee / 100;
     const victory = design.evolution;
 
@@ -262,36 +271,40 @@ export function npcAct(world: World, player: Player) {
           piggyback: !fitsRange(range, c.baseTemp, c.baseHumidity) ? free[y][x] / cap : 0,
         };
         if (info && emitLv > 0) {
-          const v0 = info.axis === 'temp' ? c.temp : c.humidity;
-          const amount = Math.max(0, Math.min(S, info.sign > 0 ? edge - v0 : v0 - edge));
-          if (amount > 0) {
-            let tf = 0;
-            for (let dy = -R; dy <= R; dy++)
-              for (let dx = -R; dx <= R; dx++) {
-                const nx = x + dx;
-                const ny = y + dy;
-                if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
-                const d = Math.max(Math.abs(dx), Math.abs(dy));
-                const delta = info.sign * amount * (1 - d / (R + 1));
-                const nc = world.cells[ny][nx];
-                const t0 = nc.temp;
-                const h0 = nc.humidity;
-                const t1 = info.axis === 'temp' ? Math.min(cfg.WORLD_MAX, Math.max(0, t0 + delta)) : t0;
-                const h1 = info.axis === 'humidity' ? Math.min(cfg.WORLD_MAX, Math.max(0, h0 + delta)) : h0;
-                const b = fitsRange(Rv, t0, h0);
-                const a = fitsRange(Rv, t1, h1);
-                tf += Number(a) - Number(b);
-                const mine = myEvo[ny][nx];
-                if (mine > 0) {
-                  if (!b && a) f.defend += mine / cap;
-                  if (b && !a) f.defend -= (2 * mine) / cap;
-                }
-                for (const o of oppEvo[ny][nx]) {
-                  if (fitsRange(o.range, t0, h0) && !fitsRange(o.range, t1, h1)) f.interfere += (o.threat * o.pop) / cap;
-                }
+          // 落とした株は空きを埋めるまで増える前提で、加わったときと加わらないときの落ち着く先の差を、今の値に足す
+          const grown = Math.max(n, free[y][x]);
+          const acc = info.axis === 'temp' ? pulls.T : pulls.H;
+          let tf = 0;
+          for (let dy = -R; dy <= R; dy++)
+            for (let dx = -R; dx <= R; dx++) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+              const nc = world.cells[ny][nx];
+              const base = info.axis === 'temp' ? nc.baseTemp : nc.baseHumidity;
+              const p0 = acc[ny][nx];
+              const before = pullTarget(p0, base, pulls.reached[ny][nx] ? cfg.REGRESSION_RATE_REACHED : cfg.REGRESSION_RATE);
+              const add = grown * emitLv * emitWeight(cfg, Math.max(Math.abs(dx), Math.abs(dy)));
+              const after = pullTarget({ w: p0.w + add, wt: p0.wt + add * edge }, base, cfg.REGRESSION_RATE_REACHED);
+              const delta = after - before;
+              if (Math.abs(delta) < 1e-9) continue;
+              const t0 = nc.temp;
+              const h0 = nc.humidity;
+              const t1 = info.axis === 'temp' ? Math.min(cfg.WORLD_MAX, Math.max(0, t0 + delta)) : t0;
+              const h1 = info.axis === 'humidity' ? Math.min(cfg.WORLD_MAX, Math.max(0, h0 + delta)) : h0;
+              const b = fitsRange(Rv, t0, h0);
+              const a = fitsRange(Rv, t1, h1);
+              tf += Number(a) - Number(b);
+              const mine = myEvo[ny][nx];
+              if (mine > 0) {
+                if (!b && a) f.defend += mine / cap;
+                if (b && !a) f.defend -= (2 * mine) / cap;
               }
-            f.terraform = tf / 3;
-          }
+              for (const o of oppEvo[ny][nx]) {
+                if (fitsRange(o.range, t0, h0) && !fitsRange(o.range, t1, h1)) f.interfere += (o.threat * o.pop) / cap;
+              }
+            }
+          f.terraform = tf / 3;
         }
         let score = -feePenalty;
         let bestPart = -Infinity;
