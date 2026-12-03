@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import {
   ABILITY_KEYS,
   ABILITY_LABELS,
@@ -41,8 +41,18 @@ const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
 const pts = (v: number) => Math.floor(v).toLocaleString();
 
 export function Modal(props: { title: string; onClose?: () => void; children: ComponentChildren; wide?: boolean }) {
+  // 背景で押し始めて背景で離したときだけ閉じる。
+  // スマホではセルのタップで開いた直後に届く click が背景に当たり、すぐ閉じてしまうため
+  const downOnBackdrop = useRef(false);
   return (
-    <div class="overlay" onClick={(e) => e.target === e.currentTarget && props.onClose?.()}>
+    <div
+      class="overlay"
+      onPointerDown={(e) => (downOnBackdrop.current = e.target === e.currentTarget)}
+      onClick={(e) => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) props.onClose?.();
+        downOnBackdrop.current = false;
+      }}
+    >
       <div class={`sheet ${props.wide ? 'wide' : ''}`}>
         <header>
           <h2>{props.title}</h2>
